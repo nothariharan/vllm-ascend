@@ -302,6 +302,8 @@ def _pixel_budget(
     patch_size: int,
     merge_size: int,
     temporal_patch_size: int,
+    *,
+    max_pixels: int | None = None,
 ) -> tuple[int, int]:
     """(min_pixels, max_pixels) from the token bounds of
     ``processor_config.json``; one vision token covers
@@ -311,10 +313,15 @@ def _pixel_budget(
             "min_image_tokens and max_image_tokens must be provided by processor_config.json (or per-call kwargs)."
         )
     factor = temporal_patch_size * (patch_size * merge_size) ** 2
-    return min_image_tokens * factor, max_image_tokens * factor
+    # A pixel override and a token ceiling are both upper bounds.
+    upper = max_image_tokens * factor
+    if max_pixels is not None:
+        upper = min(upper, int(max_pixels))
+    return min_image_tokens * factor, upper
 
 
 class Glm5NextImageProcessorKwargs(ImagesKwargs, total=False):  # type: ignore[call-arg]
+    max_pixels: int | None
     patch_size: int | None
     temporal_patch_size: int | None
     merge_size: int | None
@@ -360,6 +367,7 @@ class Glm5NextImageProcessor(BaseImageProcessorFast):
     resize_mode = "pad"
     min_image_tokens = 16
     max_image_tokens = 8000
+    max_pixels = None
     valid_kwargs = Glm5NextImageProcessorKwargs
     model_input_names = ["pixel_values", "image_grid_thw"]
 
@@ -392,6 +400,7 @@ class Glm5NextImageProcessor(BaseImageProcessorFast):
             patch_size,
             merge_size,
             temporal_patch_size,
+            max_pixels=kwargs.get("max_pixels"),
         )
         grouped_images, grouped_images_index = group_images_by_shape(images, disable_grouping=disable_grouping)
         resized_images_grouped = {}
@@ -508,6 +517,7 @@ class Glm5NextImageProcessor(BaseImageProcessorFast):
             patch_size,
             merge_size,
             self.temporal_patch_size,
+            max_pixels=images_kwargs.get("max_pixels"),
         )
         resized_height, resized_width = smart_resize(
             t=self.temporal_patch_size,
