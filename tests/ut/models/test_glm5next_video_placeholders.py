@@ -228,3 +228,31 @@ def test_repeated_timestamp_encodings_are_local_to_each_video(processor, monkeyp
         calls.clear()
         assert info._construct_video_placeholder(video, metadata, torch.tensor([8, 2, 2])) == expected
         assert calls == labels
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"max_pixels": 100352},
+        {"max_image_tokens": 64},
+        {"images_kwargs": {"max_pixels": 100352}},
+        {"images_kwargs": {"max_image_tokens": 64}},
+        {"max_pixels": 100352, "max_image_tokens": 128},
+        {"max_pixels": 200704, "max_image_tokens": 64},
+    ],
+)
+def test_image_budget_overrides_match_preprocessing(processor, options):
+    info = processor.info
+    info.ctx.get_merged_mm_kwargs = lambda kwargs: {**options, **kwargs}
+    hf = info.get_hf_processor()
+    image = torch.zeros(3, 224, 448, dtype=torch.uint8)
+    output = hf(text="<|image|>", images=[image], return_tensors="pt", **options)
+    grid = output["image_grid_thw"][0]
+    patches = hf.image_processor.get_number_of_image_patches(224, 448, options.get("images_kwargs", options))
+
+    # One merged token spans two frames of 28 x 28 pixels.
+    assert info._get_image_max_pixels() == 64 * 2 * 28**2
+    assert patches == int(grid.prod())
+    assert 0 < patches // hf.image_processor.merge_size**2 <= 64
+    default = hf(text="<|image|>", images=[image], return_tensors="pt")
+    assert int(default["image_grid_thw"][0].prod()) // hf.image_processor.merge_size**2 == 128

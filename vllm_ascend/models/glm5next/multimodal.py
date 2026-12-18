@@ -642,22 +642,26 @@ class Glm5NextProcessingInfo(Glm4vProcessingInfo):
     def get_hf_processor(self, **kwargs: object):
         return self._glm5_next_hf_processor
 
-    def _processor_pixel_budget(self, proc) -> tuple[int, int]:
+    def _processor_pixel_budget(self, proc, *, max_image_tokens=None, max_pixels=None) -> tuple[int, int]:
         from vllm_ascend.models.glm5next.processor import _pixel_budget
 
         return _pixel_budget(
             proc.min_image_tokens,
-            proc.max_image_tokens,
+            proc.max_image_tokens if max_image_tokens is None else max_image_tokens,
             proc.patch_size,
             proc.merge_size,
             proc.temporal_patch_size,
+            max_pixels=max_pixels,
         )
 
     def _get_image_max_pixels(self) -> int:
         mm_kwargs = self.ctx.get_merged_mm_kwargs({})
-        if (override := mm_kwargs.get("max_pixels")) is not None:
-            return int(override)
-        return self._processor_pixel_budget(self.get_hf_processor().image_processor)[1]
+        images = {**mm_kwargs, **mm_kwargs.get("images_kwargs", {})}
+        return self._processor_pixel_budget(
+            self.get_image_processor(),
+            max_image_tokens=images.get("max_image_tokens"),
+            max_pixels=images.get("max_pixels"),
+        )[1]
 
     def _get_video_max_pixels(self) -> int:
         mm_kwargs = self.ctx.get_merged_mm_kwargs({})
